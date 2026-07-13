@@ -1,23 +1,17 @@
 # C++ Redis Clone
 
-A high-performance, in-memory Key-Value store built from scratch in modern C++ (C++17). This project implements a custom LRU (Least Recently Used) cache, an Append-Only File (AOF) persistence layer, and a multithreaded POSIX TCP server capable of handling multiple concurrent client connections.
+A high-performance, in-memory Key-Value store built from scratch in modern C++ (C++17). 
 
-## Features
+This project aims to closely mirror the architecture of the real Redis database by utilizing a **single-threaded, event-driven architecture** via Linux `epoll`. By bypassing user-space mutex lock contention entirely, the server achieves ultra-high throughput and seamlessly multiplexes thousands of concurrent clients.
 
-- **In-Memory Storage**: $O(1)$ read and write performance using a combination of `std::unordered_map` and `std::list`.
-- **LRU Cache Eviction**: Automatically evicts the least recently used keys when the memory capacity is reached to prevent out-of-memory crashes.
-- **AOF Persistence**: Logs every mutating command (`SET`, `DEL`) to a local `dump.aof` file and instantly flushes to disk. Replays history on server startup to reconstruct state.
-- **Multithreaded TCP Server**: Utilizes native POSIX sockets (`sys/socket.h`) and a pre-allocated C++ Thread Pool (`std::thread`, `std::condition_variable`) to handle thousands of concurrent client connections without blocking.
-- **Case-Insensitive Command Parser**: Robust parser that handles malformed inputs and space-separated values cleanly.
-- **Containerized**: Includes a multi-stage Dockerfile for secure, minimal deployments.
+## Key Features
 
-## Architecture
-
-1. **LRUCache**: The core data structure protected by a `std::shared_mutex`.
-2. **AOFManager**: The disk I/O layer that manages the append-only file.
-3. **CommandParser**: The engine that safely translates raw byte strings from the network into actionable commands.
-4. **ThreadPool**: A synchronized worker pool that minimizes thread allocation overhead.
-5. **TCPServer**: The network layer that listens for clients and dispatches their sockets to the worker pool.
+- **In-Memory Storage**: $O(1)$ read and write performance using a combination of `std::unordered_map` and a doubly-linked `std::list`.
+- **LRU Cache Eviction**: Automatically evicts the least recently used keys when memory capacity is reached, protecting against Out-Of-Memory (OOM) crashes.
+- **Min-Heap TTL Expiration**: Support for Time-To-Live expiration using the `EX` syntax. The server runs an active expiration tick via a `std::vector` configured as a Min-Heap, guaranteeing memory leaks never occur.
+- **Single-Threaded Epoll Loop**: Utilizes native POSIX sockets and `<sys/epoll.h>` to handle I/O multiplexing concurrently on a single CPU core.
+- **AOF Persistence**: Logs mutating commands (`SET`, `DEL`) to a local `dump.aof` file asynchronously, relying on the Linux Kernel Page Cache for lock-free, zero-bottleneck durability.
+- **Server-Side Pipelining**: Buffers responses and utilizes single, batched `write()` system calls to maximize network payload efficiency.
 
 ## Building the Project
 
@@ -32,27 +26,29 @@ make
 
 ## Running the Server
 
-Start the server natively:
+Start the server natively from the `build` directory:
 ```bash
 ./redis_clone
 ```
-*The server will automatically attempt to load data from `dump.aof` if it exists, and will bind to port 6379.*
+*The server binds to port 6379 and will automatically restore state from `dump.aof` if it exists.*
 
 ## Connecting as a Client
 
-Open a new terminal and connect using `netcat`:
+You can connect to the server using standard networking tools like `netcat` (nc):
 ```bash
 nc localhost 6379
 ```
 
-Supported Commands:
-- `SET <key> <value>`: Store a value. (e.g., `SET username oprah`)
-- `GET <key>`: Retrieve a value. (e.g., `GET username`)
-- `DEL <key>`: Delete a key. (e.g., `DEL username`)
+### Supported Commands
+
+- `SET <key> <value> [EX seconds]`: Store a value, with an optional expiration time. 
+  - *Example:* `SET mykey Hello World! EX 60`
+- `GET <key>`: Retrieve a value.
+- `DEL <key>`: Delete a key immediately.
 
 ## Benchmarking
 
-A Python benchmarking script is included to measure the server's throughput across multiple concurrent threads.
+A Python script is included to test throughput and client-side pipelining capabilities:
 ```bash
 python3 benchmark.py
 ```
