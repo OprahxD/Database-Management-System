@@ -1,0 +1,3 @@
+/home/oprah/Redis Clone/build/CMakeFiles/redis_clone.dir
+/home/oprah/Redis Clone/build/CMakeFiles/edit_cache.dir
+/home/oprah/Redis Clone/build/CMakeFiles/rebuild_cache.dir
